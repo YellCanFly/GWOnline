@@ -1,0 +1,54 @@
+name: Publish gallery to GitHub Pages
+run-name: Deploy ${{ inputs.release }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Gallery release tag, e.g. gallery-v0.1.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify the site
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          [[ "$TAG" =~ ^gallery-v[0-9][0-9A-Za-z._-]*$ ]]
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'site.tar.gz.part*' -p site.sha256
+          cat site.tar.gz.part* > site.tar.gz
+          sha256sum --check --strict site.sha256
+          mkdir site
+          tar -xzf site.tar.gz -C site
+          for file in index.html scene/index.json scene/walk.json media/ljzg.mp4 models/jyg.glb; do
+            test -s "site/$file"
+          done
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
